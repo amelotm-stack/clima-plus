@@ -15,7 +15,7 @@ function quantities(a,g,links){
  field(a,'Longueur alimentation tableau → UE (m)',g,'supply');
  field(a,'Section alimentation prévue',g,'supplySize',[['','À préciser'],['3G1.5','3G1,5'],['3G2.5','3G2,5'],['3G4','3G4'],['3G6','3G6']]);
  field(a,'Protection prévue (A)',g,'breaker',[['','À préciser'],['10','10 A'],['16','16 A'],['20','20 A'],['25','25 A'],['32','32 A']]);
- field(a,'Marge de commande (%) — facultative, 0 par défaut',g,'margin');
+ field(a,'Marge de commande (%) — 10 par défaut',g,'margin');
  field(a,'Goulotte commune 140 × 90 (m)',g,'commonDuct');
  let drain=0,duct=0,pumps=0,missing=0,pipe=0;const copper={},cables={};
  for(const x of links){const r=rooms.find(r=>r.rid===x.id),box=el('article','',a);el('strong',r.name,box);
@@ -28,7 +28,7 @@ function quantities(a,g,links){
  }
  const accessories=[['angles','Angles / coudes goulotte'],['tees','Tés / dérivations'],['ends','Embouts / sorties'],['wallPass','Traversées murales'],['silentblocks','Plots antivibratiles'],['adapters','Adaptateurs frigorifiques'],['drainFittings','Raccords condensats']];
  el('h4','Accessoires à relever',a);for(const [k,t] of accessories)field(a,t,g,k,null,true);
- const margin=valid(g.margin)?Number(g.margin):0,order=v=>(Math.ceil(v*(1+margin/100)*10)/10).toFixed(1),common=valid(g.commonDuct)?Number(g.commonDuct):0;
+ const margin=valid(g.margin)?Number(g.margin):10,order=v=>(Math.ceil(v*(1+margin/100)*10)/10).toFixed(1),common=valid(g.commonDuct)?Number(g.commonDuct):0;
  const lines=[g.ref||'Groupe à préciser',`1 UE · ${links.length} UI`,...links.map(x=>`${rooms.find(r=>r.rid===x.id).name} : ${x.ui||'UI à préciser'}`),`Liaisons cuivre : ${pipe.toFixed(1)} m mesurés`,...Object.entries(copper).map(([k,v])=>`Cuivre ${k} : ${order(v)} m de paire`),`Condensats : ${order(drain)} m · ${pumps} pompe(s)`,...['80x60','140x90','other',''].map(k=>[k,links.filter(x=>(x.ductSize||'')===k&&valid(x.ductLength)).reduce((n,x)=>n+Number(x.ductLength),0)+(k==='140x90'?common:0)]).filter(([k,v])=>v>0).map(([k,v])=>`Goulotte ${k||'à préciser'} : ${order(v)} m`),...Object.entries(cables).map(([k,v])=>`Interconnexion ${k} : ${order(v)} m`),`Alimentation : ${valid(g.supply)?order(Number(g.supply))+' m':'à préciser'}`,`Support : ${ {mur:'chaise murale',sol:'support au sol'}[g.support]||'à préciser'}`,...accessories.map(([k,t])=>`${t} : ${valid(g[k])?g[k]:'à préciser'}`),`Marge linéaire : ${margin} %`];
  el('h4','Quantitatif indicatif du groupe',a);lines.forEach(t=>el('p',t,a));
  if(missing||!g.ref||!g.support||!valid(g.supply)||!valid(g.commonDuct)||!links.length||links.some(x=>!x.ui)||accessories.some(([k])=>!valid(g[k])))el('strong','Quantitatif incomplet — à vérifier avant commande.',a).className='techBad';
@@ -54,10 +54,10 @@ window.climaRenderSupplies=function(){
  const root=$('supplySummary');if(!root)return;root.replaceChildren();
  const rows=new Map(),warnings=[],assigned=new Map();
  const valid=v=>v!=null&&v!==''&&Number.isFinite(Number(v))&&Number(v)>=0;
- function add(name,unit,n){const key=name+'|'+unit;const r=rows.get(key)||{name,unit,n:0};r.n+=n;rows.set(key,r)}
- function qty(name,unit,v,margin=0){if(!valid(v)){warnings.push(name+' : quantité à préciser');return}add(name,unit,Math.ceil(Number(v)*(1+margin/100)*10-1e-8)/10)}
+ function add(name,unit,n,raw=n){const key=name+'|'+unit;const r=rows.get(key)||{name,unit,n:0,raw:0};r.n+=n;r.raw+=raw;rows.set(key,r)}
+ function qty(name,unit,v,margin=0){if(!valid(v)){warnings.push(name+' : quantité à préciser');return}add(name,unit,Math.ceil(Number(v)*(1+margin/100)*10-1e-8)/10,Number(v))}
  if(!groups.length)warnings.push('Aucun groupe affecté.');
- groups.forEach((g,i)=>{const prefix='Groupe '+(i+1),m=valid(g.margin)?Number(g.margin):0,links=g.links.filter(x=>rooms.some(r=>r.rid===x.id));
+ groups.forEach((g,i)=>{const prefix='Groupe '+(i+1),m=valid(g.margin)?Number(g.margin):10,links=g.links.filter(x=>rooms.some(r=>r.rid===x.id));
  if(!g.ref)warnings.push(prefix+' : référence UE manquante');else add('UE '+g.ref,'u',1);
  if(!links.length)warnings.push(prefix+' : aucune UI');
  if(g.support)add(g.support==='mur'?'Chaise murale':'Support au sol','u',1);else warnings.push(prefix+' : support à préciser');
@@ -76,10 +76,16 @@ window.climaRenderSupplies=function(){
  if(checks.some(x=>x[0]==='bad'))warnings.push(prefix+' : anomalie technique à corriger');if(checks.some(x=>x[0]==='warn'))warnings.push(prefix+' : contrôles constructeur restant à valider');
  });
  rooms.forEach(r=>{if(assigned.get(r.rid)!==1)warnings.push(r.name+' : affectation absente ou multiple')});
- const list=[...rows.values()].filter(r=>r.n>0);el('small','Quantités issues des relevés de l’onglet Équipements. Marges de commande incluses, arrondi au décimètre par ligne. Modifier les relevés pour actualiser.',root);
- for(const r of list){const line=el('p','',root);el('strong',r.name,line);line.append(document.createTextNode(' — '+Number(r.n.toFixed(1)).toLocaleString('fr-FR')+' '+r.unit))}
- el('h3','Réserves avant commande',root);for(const w of [...new Set(warnings)])el('p',w,root);el('small','Liste indicative : vérifier les conditionnements, diamètres, protections et notices. Aucun prix inclus.',root);
- const csv=()=>{const esc=v=>'"'+String(v).replace(/"/g,'""')+'"';return '\ufeff'+[['Désignation','Quantité','Unité'],...list.map(r=>[r.name,r.n.toFixed(1).replace('.',','),r.unit]),...warnings.map(w=>['À vérifier : '+w,'',''])].map(r=>r.map(esc).join(';')).join('\r\n')};
+ const list=[...rows.values()].filter(r=>r.n>0);
+ const family=n=>/^UE |^UI /.test(n)?0:/^Cuivre|^R32|^Adaptateurs/.test(n)?1:/^Alimentation|^Interconnexion|^Disjoncteur/.test(n)?2:/^Goulotte|^Angles|^Tés|^Embouts|^Traversées/.test(n)?3:/condensats|^Pompe/i.test(n)?4:5;
+ const families=['Équipements Toshiba','Frigorifique','Électricité','Goulottes et finitions','Condensats','Supports et fixations'];
+ const fmt=n=>Number(n.toFixed(1)).toLocaleString('fr-FR');list.sort((a,b)=>family(a.name)-family(b.name));
+ el('h3','Quantitatif chantier',root);el('small','Métrés réels et quantités de commande. Arrondi au décimètre par ligne.',root);
+ const controls=el('div','',root);controls.className='supplyCard';el('h4','Marge de commande',controls);const bar=el('div','',controls);bar.className='supplyMargin';for(const m of [0,5,10,15,20]){const btn=el('button',m+' %',bar);btn.type='button';btn.disabled=!groups.length;btn.className=groups.length&&groups.every(g=>(valid(g.margin)?Number(g.margin):10)===m)?'chosen':'';btn.onclick=()=>{groups.forEach(g=>g.margin=String(m));summary()};}el('small',groups.length?'Marges actuelles : '+[...new Set(groups.map(g=>(valid(g.margin)?Number(g.margin):10)+' %'))].join(' / ')+' · réglage global ci-dessus.':'Affecter un groupe dans Équipements.',controls);
+ if(!list.length)el('p','Aucune fourniture calculée. Compléter les équipements et métrés.',root);
+ families.forEach((title,i)=>{const items=list.filter(r=>family(r.name)===i);if(!items.length)return;const card=el('div','',root);card.className='supplyCard';el('h4',title,card);for(const r of items){const line=el('div','',card);line.className='supplyLine';const left=el('div','',line);el('span',r.name,left);if(r.unit==='m')el('small','Métré réel : '+fmt(r.raw)+' m',left);el('strong',fmt(r.n)+' '+r.unit,line);}});
+ const reserve=el('div','',root);reserve.className='supplyCard supplyReserve';el('h4','Réserves avant commande ('+new Set(warnings).size+')',reserve);for(const w of [...new Set(warnings)])el('p',w,reserve);if(!warnings.length)el('p','Aucune réserve détectée par ce module.',reserve);el('small','Liste indicative : vérifier les conditionnements, diamètres, protections et notices. Aucun prix inclus.',root);
+ const csv=()=>{const esc=v=>'"'+String(v).replace(/"/g,'""')+'"';return '\ufeff'+[['Famille','Désignation','Métré réel','Quantité commande','Unité'],...list.map(r=>[families[family(r.name)],r.name,r.raw.toFixed(1).replace('.',','),r.n.toFixed(1).replace('.',','),r.unit]),...warnings.map(w=>['Réserves',w,'','',''])].map(r=>r.map(esc).join(';')).join('\r\n')};
  const b=el('button','Exporter la liste chantier (CSV)',root);b.onclick=()=>{const url=URL.createObjectURL(new Blob([csv()],{type:'text/csv;charset=utf-8'}));const a=el('a','',document.body);a.href=url;a.download='ClimaPlus-fournitures.csv';a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)};
  const c=el('button','Copier la liste complète',root);c.onclick=async()=>{const t=list.map(r=>r.name+' : '+r.n.toFixed(1)+' '+r.unit).concat(['Réserves avant commande :',...warnings]).join('\n');try{await navigator.clipboard.writeText(t);c.textContent='Liste copiée'}catch{const a=el('textarea','',root);a.value=t;a.select()}};
 };
